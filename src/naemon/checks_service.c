@@ -396,6 +396,8 @@ static int run_scheduled_service_check(service *svc, int check_options, double l
 
 	/* save check info */
 	cr->object_check_type = SERVICE_CHECK;
+	/* saves the worker callback a lookup by name when the result comes back */
+	cr->object_ptr = svc;
 	cr->check_type = CHECK_TYPE_ACTIVE;
 	cr->check_options = check_options;
 	cr->scheduled_check = TRUE;
@@ -448,6 +450,7 @@ static int run_scheduled_service_check(service *svc, int check_options, double l
 static void handle_worker_service_check(wproc_result *wpres, void *arg, int flags)
 {
 	check_result *cr = (check_result *)arg;
+	service *svc;
 	if (wpres) {
 		memcpy(&cr->rusage, &wpres->rusage, sizeof(wpres->rusage));
 		cr->start_time.tv_sec = wpres->start.tv_sec;
@@ -472,7 +475,14 @@ static void handle_worker_service_check(wproc_result *wpres, void *arg, int flag
 		cr->exited_ok = wpres->exited_ok;
 		cr->engine = NULL;
 		cr->source = wpres->source;
-		process_check_result(cr);
+
+		/* trim whitespace at the end of the plugin output */
+		if (cr->output != NULL)
+			rstrip(cr->output);
+
+		svc = (service *)cr->object_ptr;
+		svc->check_source = check_result_source(cr);
+		handle_async_service_check_result(svc, cr);
 	}
 	free_check_result(cr);
 	nm_free(cr);
