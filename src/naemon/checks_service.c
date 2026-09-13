@@ -129,8 +129,13 @@ void schedule_next_service_check(service *svc, time_t delay, int options)
 	tv_set(&svc->last_update);
 	svc->next_check_event = schedule_event(delay, handle_service_check_event, (void *)svc);
 
-	/* update the status log, since next_check and check_options is updated */
-	update_service_status(svc, FALSE);
+	/*
+	 * Deliberately not update_service_status(), which would send
+	 * NEBTYPE_SERVICESTATUS_UPDATE: only the schedule moved here, so a module can
+	 * tell this apart from a real status change. The NEBTYPE_*STATUS_*
+	 * comment in broker.h says what a module may and may not do with it.
+	 */
+	broker_service_status(NEBTYPE_SERVICESTATUS_SCHEDULE, NEBFLAG_NONE, NEBATTR_NONE, svc);
 }
 
 /* schedules an immediate or delayed service check */

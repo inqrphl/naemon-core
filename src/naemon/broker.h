@@ -109,6 +109,46 @@
 #define NEBTYPE_SERVICESTATUS_UPDATE             1202
 #define NEBTYPE_CONTACTSTATUS_UPDATE             1203
 
+/*
+ * Host and service status events come in two flavours. Both arrive through
+ * NEBCALLBACK_HOST_STATUS_DATA / NEBCALLBACK_SERVICE_STATUS_DATA with the
+ * same nebstruct, so the type field is what tells them apart.
+ *
+ *   NEBTYPE_*STATUS_UPDATE    something about the object changed: a check
+ *                             result was processed, a downtime or
+ *                             acknowledgement was added, the object started
+ *                             or stopped flapping, an external command
+ *                             modified it, a notification went out.
+ *
+ *   NEBTYPE_*STATUS_SCHEDULE  emitted by schedule_next_host_check() and
+ *                             schedule_next_service_check() when the object
+ *                             was given a new next_check.
+ *
+ * A scheduled check emits a status event twice: once when it is dispatched
+ * and the next run is queued, once when its result comes back. Before these
+ * types existed a module could not tell the first from a genuine update, so
+ * the only defence was to checksum every event and drop the repeats -- see
+ * https://github.com/naemon/naemon-core/issues/162.
+ *
+ * Usually a SCHEDULE event has changed only next_check, check_options and
+ * last_update. That is not guaranteed: schedule_next_*_check() also runs from
+ * inside handle_async_*_check_result(), after the result has been written to
+ * the object, so those events carry the fresh result with them.
+ *
+ * Dropping SCHEDULE is nevertheless safe -- a full UPDATE always follows the
+ * result, and every event is a complete snapshot rather than a delta -- with
+ * one caveat. When a check is scheduled but then not run (host down, check
+ * period closed, dependencies or parents failed, checks disabled, result
+ * still within the cache horizon, max_parallel_*_checks reached), the
+ * SCHEDULE event is the only one that fires. Drop it and next_check goes
+ * stale for exactly the objects that are not being checked.
+ *
+ * Modules that do not look at the type keep seeing both events and behave
+ * exactly as they did before.
+ */
+#define NEBTYPE_HOSTSTATUS_SCHEDULE              1204
+#define NEBTYPE_SERVICESTATUS_SCHEDULE           1205
+
 #define NEBTYPE_ADAPTIVEPROGRAM_UPDATE           1300
 #define NEBTYPE_ADAPTIVEHOST_UPDATE              1301
 #define NEBTYPE_ADAPTIVESERVICE_UPDATE           1302

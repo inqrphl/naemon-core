@@ -127,8 +127,13 @@ void schedule_next_host_check(host *hst, time_t delay, int options)
 	tv_set(&hst->last_update);
 	hst->next_check_event = schedule_event(delay, handle_host_check_event, (void *)hst);
 
-	/* update the status log, since next_check and check_options is updated */
-	update_host_status(hst, FALSE);
+	/*
+	 * Deliberately not update_host_status(), which would send
+	 * NEBTYPE_HOSTSTATUS_UPDATE: only the schedule moved here, so a module can
+	 * tell this apart from a real status change. The NEBTYPE_*STATUS_* comment in
+	 * broker.h says what a module may and may not do with it.
+	 */
+	broker_host_status(NEBTYPE_HOSTSTATUS_SCHEDULE, NEBFLAG_NONE, NEBATTR_NONE, hst);
 }
 
 /* schedules an immediate or delayed host check, DEPRECATED */
