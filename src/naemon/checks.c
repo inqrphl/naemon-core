@@ -322,7 +322,12 @@ int process_check_result(check_result *cr)
 
 	if (cr->object_check_type == SERVICE_CHECK) {
 		service *svc;
-		/* naemon's own checks fill object_ptr in; everything else falls back */
+		/*
+		 * The submitter may already know the object -- naemon's own active
+		 * checks always do, and a broker module handing back a result for a
+		 * service it tracks can fill this in too. Falling back to the lookup
+		 * keeps every existing caller working unchanged.
+		 */
 		svc = cr->object_ptr ? (service *)cr->object_ptr
 		                     : find_service(cr->host_name, cr->service_description);
 		if (!svc) {
@@ -519,10 +524,12 @@ int init_check_result(check_result *info)
 		return ERROR;
 
 	/*
-	 * Zero everything rather than assigning field by field: the old version
-	 * listed the fields individually and missed output_file, timeout and
-	 * rusage, which kept whatever was on the caller's stack. This also covers
-	 * fields added later without having to remember this function.
+	 * Zero everything first rather than assigning field by field. The old
+	 * version listed the fields individually and quietly missed output_file,
+	 * timeout and rusage, which stayed whatever was on the caller's stack
+	 * even after this function had "initialised" the struct. Wiping the whole
+	 * thing fixes that and means fields added later are covered without
+	 * having to remember this function.
 	 */
 	memset(info, 0, sizeof(*info));
 

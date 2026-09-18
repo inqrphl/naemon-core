@@ -31,6 +31,7 @@ static int run_async_host_check(host *hst, int check_options, double latency);
 
 /* Result handling (After worker job is executed) */
 static void handle_worker_host_check(wproc_result *wpres, void *arg, int flags);
+
 static int process_host_check_result(host *hst, host *pre, int *alert_recorded);
 static int handle_host_state(host *hst, int *alert_recorded);
 
@@ -128,10 +129,19 @@ void schedule_next_host_check(host *hst, time_t delay, int options)
 	hst->next_check_event = schedule_event(delay, handle_host_check_event, (void *)hst);
 
 	/*
-	 * Deliberately not update_host_status(), which would send
-	 * NEBTYPE_HOSTSTATUS_UPDATE: only the schedule moved here, so a module can
-	 * tell this apart from a real status change. The NEBTYPE_*STATUS_* comment in
-	 * broker.h says what a module may and may not do with it.
+	 * Tell modules the schedule moved. Deliberately NOT update_host_status(),
+	 * which would send NEBTYPE_HOSTSTATUS_UPDATE: at this call site nothing
+	 * about the host changed except next_check, check_options and last_update,
+	 * so this goes out as NEBTYPE_HOSTSTATUS_SCHEDULE and a module can skip the
+	 * work of decoding a status it already has. A scheduled check produces one
+	 * of these plus one real update when its result arrives, and telling those
+	 * two apart is what https://github.com/naemon/naemon-core/issues/162 asked
+	 * for.
+	 *
+	 * Two points the type comment in broker.h spells out: this is the only
+	 * event a check that gets scheduled but never run produces, and a
+	 * reschedule from inside handle_async_host_check_result() carries the
+	 * fresh result with it, so not every schedule event is next_check only.
 	 */
 	broker_host_status(NEBTYPE_HOSTSTATUS_SCHEDULE, NEBFLAG_NONE, NEBATTR_NONE, hst);
 }
@@ -335,7 +345,11 @@ static int run_async_host_check(host *hst, int check_options, double latency)
 
 	/* save check info */
 	cr->object_check_type = HOST_CHECK;
-	/* saves the worker callback a lookup by name when the result comes back */
+	/*
+	 * Hand the host along with the result. Without it the worker callback
+	 * would have to find its way back to this object by name, which is a hash
+	 * lookup plus a string compare for every check that comes back.
+	 */
 	cr->object_ptr = hst;
 	cr->host_name = nm_strdup(hst->name);
 	cr->service_description = NULL;

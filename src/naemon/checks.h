@@ -75,16 +75,22 @@ typedef struct check_result {
 	/*
 	 * The host or service this result belongs to, or NULL if the submitter
 	 * does not know it. When set it saves process_check_result() a lookup by
-	 * name; NULL means "look it up from host_name and service_description",
-	 * which is what naemon did before this field existed.
+	 * name, which is a hash lookup plus a string compare for every result.
 	 *
-	 * It must match object_check_type -- a host * for HOST_CHECK, a service *
-	 * for SERVICE_CHECK, with nothing verifying it -- and it must point at a
-	 * live object, so do not cache one across a config reload.
+	 * Three rules for anyone filling this in:
 	 *
-	 * Zero the struct or call init_check_result() first: a check_result whose
-	 * fields are assigned one by one leaves this holding stack garbage, which
-	 * is not NULL and will be dereferenced.
+	 *   - It must match object_check_type: a host * for HOST_CHECK, a
+	 *     service * for SERVICE_CHECK. Nothing verifies this, and getting it
+	 *     wrong is not detectable.
+	 *   - It must point at a live object. Objects do not survive a config
+	 *     reload, so do not cache one across one.
+	 *   - NULL means "look it up from host_name and service_description".
+	 *     That is always safe and is what naemon did before this field
+	 *     existed.
+	 *
+	 * Zero the struct or call init_check_result() before use -- a stack
+	 * check_result whose fields are assigned one by one leaves this holding
+	 * whatever was on the stack, which is not NULL and will be dereferenced.
 	 */
 	void *object_ptr;
 } check_result;

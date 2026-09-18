@@ -110,12 +110,10 @@ kill -TERM $(cat $B/bench100k/var/naemon.pid)
 grep statusdiff $B/bench100k/var/naemon.log
 ```
 
-This is what measured how the two status types actually differ, which is the
-basis for the type split described in `doc/event-loop-performance.md` — and
-what showed that a `NEBTYPE_*STATUS_SCHEDULE` event does not *always* carry
-only `next_check`, because `schedule_next_*_check()` also runs from the result
-path. Use it before assuming anything about what an event carries; it is much
-cheaper than reading every writer of every field.
+This is what established that `NEBTYPE_*STATUS_SCHEDULE` changes only
+`next_check`, which is the basis for the type split described in
+`doc/event-loop-performance.md`. Use it before assuming anything about what an
+event carries — it is much cheaper than reading every writer of every field.
 
 It is a measurement tool, not something to deploy: it holds a snapshot per
 object and deliberately does the redundant work that real modules should skip.

@@ -130,10 +130,19 @@ void schedule_next_service_check(service *svc, time_t delay, int options)
 	svc->next_check_event = schedule_event(delay, handle_service_check_event, (void *)svc);
 
 	/*
-	 * Deliberately not update_service_status(), which would send
-	 * NEBTYPE_SERVICESTATUS_UPDATE: only the schedule moved here, so a module can
-	 * tell this apart from a real status change. The NEBTYPE_*STATUS_*
-	 * comment in broker.h says what a module may and may not do with it.
+	 * Tell modules the schedule moved. Deliberately NOT update_service_status(),
+	 * which would send NEBTYPE_SERVICESTATUS_UPDATE: at this call site nothing
+	 * about the service changed except next_check, check_options and
+	 * last_update, so this goes out as NEBTYPE_SERVICESTATUS_SCHEDULE and a
+	 * module can skip the work of decoding a status it already has. A scheduled
+	 * check produces one of these plus one real update when its result arrives,
+	 * and telling those two apart is what
+	 * https://github.com/naemon/naemon-core/issues/162 asked for.
+	 *
+	 * Two points the type comment in broker.h spells out: this is the only
+	 * event a check that gets scheduled but never run produces, and a
+	 * reschedule from inside handle_async_service_check_result() carries the
+	 * fresh result with it, so not every schedule event is next_check only.
 	 */
 	broker_service_status(NEBTYPE_SERVICESTATUS_SCHEDULE, NEBFLAG_NONE, NEBATTR_NONE, svc);
 }
@@ -401,7 +410,11 @@ static int run_scheduled_service_check(service *svc, int check_options, double l
 
 	/* save check info */
 	cr->object_check_type = SERVICE_CHECK;
-	/* saves the worker callback a lookup by name when the result comes back */
+	/*
+	 * Hand the service along with the result. Without it the worker callback
+	 * would have to find its way back to this object by name, which is a hash
+	 * lookup plus two string compares for every check that comes back.
+	 */
 	cr->object_ptr = svc;
 	cr->check_type = CHECK_TYPE_ACTIVE;
 	cr->check_options = check_options;
