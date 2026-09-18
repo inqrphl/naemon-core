@@ -1,9 +1,11 @@
 Next:
 Breaking changes:
-* increased CURRENT_NEB_API_VERSION, this means you have to recompile your NEB modules.
-  check_result gained an object_ptr member; a module that submits check results may
-  set it to the host/service the result belongs to, or leave it NULL to have naemon
-  look the object up by name as before.
+* increased CURRENT_NEB_API_VERSION to 10, this means you have to recompile your NEB
+  modules. check_result gained an object_ptr member and an init_magic marker; a
+  module that submits check results may set object_ptr to the host/service the result
+  belongs to, but only after init_check_result() has set init_magic. Without that
+  marker naemon ignores the pointer and looks the object up by name as before, so a
+  hand-filled struct can not hand it a stale stack pointer.
 
 Features:
 * new NEBTYPE_HOSTSTATUS_SCHEDULE / NEBTYPE_SERVICESTATUS_SCHEDULE, sent when only
@@ -23,6 +25,9 @@ Bugfixes:
 * nsock_unix() rejects socket paths that do not fit in sockaddr_un.sun_path instead
   of overrunning the caller's stack; a query_socket path of 108 characters or more
   crashed naemon during startup
+* the buffered state file writer no longer truncates a double whose formatted form
+  is longer than its internal scratch buffer, so status.dat and retention.dat stay
+  byte for byte what the old fprintf() writer produced even for very large values
 * Warn when trailing characters in boolean object directives are ignored. The
   leading 0 or 1 remains authoritative for compatibility.
 

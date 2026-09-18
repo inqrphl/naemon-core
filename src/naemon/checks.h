@@ -51,6 +51,15 @@ struct check_engine {
 	void (*clean_result)(void *);
 };
 
+/*
+ * Written to check_result.init_magic by init_check_result(). It exists so that
+ * process_check_result() can tell an initialised struct from one that a module
+ * filled in field by field; only the former may set object_ptr. Arbitrary, but
+ * not zero, because zero is what an uninitialised (or naively zeroed) struct
+ * contains.
+ */
+#define CHECK_RESULT_MAGIC 0x4e41454dU /* "NAEM" */
+
 typedef struct check_result {
 	int object_check_type;                          /* is this a service or a host check? */
 	char *host_name;                                /* host name */
@@ -73,9 +82,20 @@ typedef struct check_result {
 	void *source;					/* engine handles this */
 
 	/*
+	 * Set to CHECK_RESULT_MAGIC by init_check_result(). process_check_result()
+	 * trusts object_ptr only when this matches, so a check_result that a module
+	 * filled in field by field without initialising it cannot hand naemon a
+	 * stale stack pointer to dereference. There is no portable way to tell a
+	 * valid object pointer from an arbitrary one, so the struct has to say
+	 * whether it was initialised rather than the pointer being checked.
+	 */
+	unsigned int init_magic;
+
+	/*
 	 * The host or service this result belongs to, or NULL if the submitter
-	 * does not know it. When set it saves process_check_result() a lookup by
-	 * name, which is a hash lookup plus a string compare for every result.
+	 * does not know it. When set -- and only when init_magic is set, see above
+	 * -- it saves process_check_result() a lookup by name, which is a hash
+	 * lookup plus a string compare for every result.
 	 *
 	 * Three rules for anyone filling this in:
 	 *
@@ -88,9 +108,9 @@ typedef struct check_result {
 	 *     That is always safe and is what naemon did before this field
 	 *     existed.
 	 *
-	 * Zero the struct or call init_check_result() before use -- a stack
-	 * check_result whose fields are assigned one by one leaves this holding
-	 * whatever was on the stack, which is not NULL and will be dereferenced.
+	 * Call init_check_result() first: it sets init_magic and zeroes the rest.
+	 * A struct that is not initialised has its object_ptr ignored, so the
+	 * lookup by name is used instead of dereferencing whatever was there.
 	 */
 	void *object_ptr;
 } check_result;

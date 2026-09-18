@@ -325,11 +325,14 @@ int process_check_result(check_result *cr)
 		/*
 		 * The submitter may already know the object -- naemon's own active
 		 * checks always do, and a broker module handing back a result for a
-		 * service it tracks can fill this in too. Falling back to the lookup
-		 * keeps every existing caller working unchanged.
+		 * service it tracks can fill this in too. The pointer is only trusted
+		 * when init_check_result() has run (init_magic), otherwise it may be
+		 * whatever a hand-filled struct had on the stack; falling back to the
+		 * lookup keeps every existing caller working unchanged.
 		 */
-		svc = cr->object_ptr ? (service *)cr->object_ptr
-		                     : find_service(cr->host_name, cr->service_description);
+		svc = (cr->init_magic == CHECK_RESULT_MAGIC && cr->object_ptr != NULL)
+		          ? (service *)cr->object_ptr
+		          : find_service(cr->host_name, cr->service_description);
 		if (!svc) {
 			nm_log(NSLOG_RUNTIME_ERROR,
 			       "Error: Got check result for service '%s' on host '%s'. Unable to find service\n", cr->service_description, cr->host_name);
@@ -343,8 +346,9 @@ int process_check_result(check_result *cr)
 	if (cr->object_check_type == HOST_CHECK) {
 		host *hst;
 		/* see the service branch above */
-		hst = cr->object_ptr ? (host *)cr->object_ptr
-		                     : find_host(cr->host_name);
+		hst = (cr->init_magic == CHECK_RESULT_MAGIC && cr->object_ptr != NULL)
+		          ? (host *)cr->object_ptr
+		          : find_host(cr->host_name);
 		if (!hst) {
 			nm_log(NSLOG_RUNTIME_ERROR,
 			       "Error: Got host checkresult for '%s', but no such host can be found\n", cr->host_name);
@@ -539,6 +543,12 @@ int init_check_result(check_result *info)
 	info->check_options = CHECK_OPTION_NONE;
 	info->exited_ok = TRUE;
 
+	/*
+	 * Marks the struct as initialised. process_check_result() will not touch
+	 * object_ptr without it, so this is what makes that field safe to set.
+	 */
+	info->init_magic = CHECK_RESULT_MAGIC;
+
 	return OK;
 }
 
@@ -553,6 +563,10 @@ int free_check_result(check_result *info)
 	nm_free(info->host_name);
 	nm_free(info->service_description);
 	nm_free(info->output);
+
+	/* the object pointers are borrowed, but do not leave them to be reused */
+	info->object_ptr = NULL;
+	info->init_magic = 0;
 
 	return OK;
 }

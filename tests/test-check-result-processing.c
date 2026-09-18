@@ -117,6 +117,10 @@ END_TEST
  * process_check_result() can find the object either from cr->object_ptr or,
  * when that is NULL, by looking host_name/service_description up. Both routes
  * have to end on the same object, and an unknown name still has to fail.
+ *
+ * object_ptr is only trusted when init_check_result() set init_magic, so a
+ * struct a module filled in by hand cannot hand naemon stack garbage. That is
+ * the garbage_object_ptr_falls_back_to_name case below.
  */
 START_TEST(result_routed_by_object_ptr)
 {
@@ -133,6 +137,33 @@ START_TEST(result_routed_by_object_ptr)
 
 	ck_assert(OK == process_check_result(&cr));
 	ck_assert_str_eq(svc->plugin_output, "routed by pointer");
+	free_check_result(&cr);
+}
+END_TEST
+
+/*
+ * The whole point of init_magic: a module that assembled a check_result field
+ * by field without initialising it leaves object_ptr pointing at whatever was
+ * on its stack. That pointer must be ignored, not dereferenced, and the result
+ * still routed by name.
+ */
+START_TEST(garbage_object_ptr_falls_back_to_name)
+{
+	check_result cr;
+
+	memset(&cr, 0, sizeof(cr));
+	cr.object_check_type = SERVICE_CHECK;
+	cr.check_type = CHECK_TYPE_PASSIVE;
+	/* init_magic deliberately left unset, as a hand-filled struct would be */
+	cr.object_ptr = (void *)0xdeadbeefUL;
+	cr.host_name = nm_strdup(TARGET_HOST_NAME);
+	cr.service_description = nm_strdup(TARGET_SERVICE_NAME);
+	cr.return_code = STATE_WARNING;
+	cr.output = nm_strdup("routed by name despite object_ptr");
+	cr.exited_ok = TRUE;
+
+	ck_assert(OK == process_check_result(&cr));
+	ck_assert_str_eq(svc->plugin_output, "routed by name despite object_ptr");
 	free_check_result(&cr);
 }
 END_TEST
@@ -205,6 +236,7 @@ START_TEST(init_check_result_clears_everything)
 	ck_assert(cr.object_check_type == HOST_CHECK);
 	ck_assert(cr.check_type == CHECK_TYPE_ACTIVE);
 	ck_assert(cr.exited_ok == TRUE);
+	ck_assert(cr.init_magic == CHECK_RESULT_MAGIC);
 }
 END_TEST
 
@@ -226,6 +258,7 @@ int main(int argc, char **argv)
 	tcase_add_test(tc_process, host_soft_to_hard);
 	tcase_add_test(tc_process, spool_file_processing);
 	tcase_add_test(tc_process, result_routed_by_object_ptr);
+	tcase_add_test(tc_process, garbage_object_ptr_falls_back_to_name);
 	tcase_add_test(tc_process, result_routed_by_name);
 	tcase_add_test(tc_process, result_with_unknown_name_still_fails);
 	tcase_add_test(tc_process, init_check_result_clears_everything);

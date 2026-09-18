@@ -186,25 +186,31 @@ hand the whole time. 5.4 % of the loop. `handle_worker_host_check()` paid for it
 twice, because it also looked the host up itself.
 
 The object now travels with the result, in a new `object_ptr` member of
-`check_result`. `process_check_result()` uses it when it is set and falls back
-to the lookup when it is NULL, so every existing caller keeps working.
+`check_result`. `process_check_result()` uses it when the struct has been
+initialised and falls back to the lookup otherwise, so every existing caller
+keeps working.
 
-**Why this took two attempts.** `check_result` is part of the public API and
-modules populate it field by field, so a new member arrives holding whatever
-was on the caller's stack — not NULL, which means a NULL check is no defence.
-The first attempt did exactly that and crashed `tests/test-scheduled-downtimes`,
-which builds one on the stack without zeroing it. The intermediate fix carried
-the pointer past `check_result` in a private job struct instead.
+**Why this needs more than a NULL check.** `check_result` is part of the public
+API and modules populate it field by field, so a new member arrives holding
+whatever was on the caller's stack — not NULL, which means a NULL check is no
+defence. The first attempt did exactly that and crashed
+`tests/test-scheduled-downtimes`, which builds one on the stack without zeroing
+it. The intermediate fix carried the pointer past `check_result` in a private
+job struct instead.
 
-What makes the field safe is `nebmods.c:197`: naemon refuses to load any module
-whose `__neb_api_version` is not *exactly* `CURRENT_NEB_API_VERSION`. Bumping
-that from 8 to 9 means a module compiled against the old struct cannot load at
-all, so it can never submit a result with an uninitialised `object_ptr`. This
-was verified by building a module against v8 and confirming the refusal:
+The field is now gated on `check_result.init_magic`, which `init_check_result()`
+sets. `process_check_result()` reads `object_ptr` only when the marker matches
+and otherwise does the lookup by name, so a module that fills the struct in by
+hand cannot hand naemon a stale stack pointer — the pointer is ignored, not
+dereferenced. naemon's own active checks call `init_check_result()` before they
+set the pointer, so they keep the fast path. `CURRENT_NEB_API_VERSION` was
+bumped to 10 for the added member, so a module compiled against the old struct
+cannot load at all; that was verified by building a module against v8 and
+confirming the refusal:
 
 ```
 Error: Module '...statusdiff_v8.so' is using an incompatible version (v8) of
-the event broker API (current version: v9). Module will be unloaded.
+the event broker API (current version: v10). Module will be unloaded.
 ```
 
 `init_check_result()` was also changed to `memset()` the whole struct rather

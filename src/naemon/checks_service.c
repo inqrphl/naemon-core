@@ -499,8 +499,14 @@ static void handle_worker_service_check(wproc_result *wpres, void *arg, int flag
 			rstrip(cr->output);
 
 		svc = (service *)cr->object_ptr;
-		svc->check_source = check_result_source(cr);
-		handle_async_service_check_result(svc, cr);
+		if (svc) {
+			svc->check_source = check_result_source(cr);
+			handle_async_service_check_result(svc, cr);
+		} else {
+			nm_log(NSLOG_RUNTIME_ERROR,
+			       "Error: Got check result for service '%s' on host '%s', but no such service can be found\n",
+			       cr->service_description, cr->host_name);
+		}
 	}
 	free_check_result(cr);
 	nm_free(cr);
