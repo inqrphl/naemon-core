@@ -81,16 +81,33 @@ void nm_wb_dbl(struct nm_writebuf *wb, const char *fmt, double v)
 	n = snprintf(tmp, sizeof(tmp), fmt, v);
 	if (n < 0)
 		return;
-	if ((size_t)n >= sizeof(tmp))
-		n = (int)sizeof(tmp) - 1;
-	nm_wb_mem(wb, tmp, (size_t)n);
 
-	/* only cache what fits, longer results are rare and not worth it */
-	if ((size_t)n < sizeof(e->text)) {
-		e->bits = bits;
-		e->fmt = fmt;
-		e->len = (unsigned char)n;
-		memcpy(e->text, tmp, (size_t)n);
+	if ((size_t)n < sizeof(tmp)) {
+		nm_wb_mem(wb, tmp, (size_t)n);
+
+		/* only cache what fits, longer results are rare and not worth it */
+		if ((size_t)n < sizeof(e->text)) {
+			e->bits = bits;
+			e->fmt = fmt;
+			e->len = (unsigned char)n;
+			memcpy(e->text, tmp, (size_t)n);
+		}
+		return;
+	}
+
+	/*
+	 * The result did not fit the scratch buffer. That is uncommon -- it takes
+	 * a magnitude of roughly 1e57 or more with "%f" -- but it can happen for a
+	 * configured interval, and cutting it off here would silently write a
+	 * different number into status.dat/retention.dat. Render it in full, the
+	 * same way nm_wb_printf() handles an oversized line. There is nothing to
+	 * cache: the result does not fit a cache entry either.
+	 */
+	{
+		char *big = nm_malloc((size_t)n + 1);
+		snprintf(big, (size_t)n + 1, fmt, v);
+		nm_wb_mem(wb, big, (size_t)n);
+		nm_free(big);
 	}
 }
 

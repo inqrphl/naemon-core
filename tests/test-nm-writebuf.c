@@ -47,13 +47,23 @@ static void wb_reset(void)
 
 static void ck_dbl_matches_snprintf(const char *fmt, double v)
 {
-	char expected[64];
-	int n = snprintf(expected, sizeof(expected), fmt, v);
+	char probe[64];
+	char *expected;
+	int n = snprintf(probe, sizeof(probe), fmt, v);
+
+	ck_assert(n >= 0);
+	/* n is the full length even when the probe was too small to hold it */
+	expected = malloc((size_t)n + 1);
+	ck_assert(expected != NULL);
+	snprintf(expected, (size_t)n + 1, fmt, v);
 
 	wb_reset();
 	nm_wb_dbl(&wb, fmt, v);
-	ck_assert_int_eq((int)wb.len, n);
-	ck_assert(memcmp(wb.buf, expected, (size_t)n) == 0);
+	ck_assert_msg((int)wb.len == n, "appended %d bytes, expected %d (fmt %s)",
+	              (int)wb.len, n, fmt);
+	ck_assert_msg(memcmp(wb.buf, expected, (size_t)n) == 0,
+	              "output differs from snprintf (fmt %s)", fmt);
+	free(expected);
 }
 
 START_TEST(dbl_matches_snprintf_over_many_values)
@@ -133,6 +143,14 @@ START_TEST(dbl_handles_edge_values)
 	/* wider than the cache entry can store: must still print correctly */
 	ck_dbl_matches_snprintf("%f", 1e30);
 	ck_dbl_matches_snprintf("%f", -1e30);
+	/*
+	 * Wider than the internal scratch buffer (roughly 1e57 and up with
+	 * "%f"). These used to be truncated to 63 characters.
+	 */
+	ck_dbl_matches_snprintf("%f", 1e57);
+	ck_dbl_matches_snprintf("%f", -1e57);
+	ck_dbl_matches_snprintf("%f", 1e300);
+	ck_dbl_matches_snprintf("%f", -1e300);
 }
 END_TEST
 
